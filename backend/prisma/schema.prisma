@@ -1,0 +1,123 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MonitorStatus {
+  UP
+  DOWN
+  PENDING
+  PAUSED
+}
+
+enum IncidentStatus {
+  OPEN
+  RESOLVED
+}
+
+enum NotificationType {
+  INCIDENT_CREATED
+  INCIDENT_RESOLVED
+  MONITOR_DOWN
+  MONITOR_UP
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  passwordHash String
+  name         String
+  statusSlug   String         @unique
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  monitors     Monitor[]
+  incidents    Incident[]
+  notifications Notification[]
+
+  @@index([email])
+  @@index([statusSlug])
+}
+
+model Monitor {
+  id                 String         @id @default(cuid())
+  userId             String
+  name               String
+  url                String
+  method             String         @default("GET")
+  intervalSec        Int            @default(60)
+  timeoutMs          Int            @default(10000)
+  expectedStatusCode Int            @default(200)
+  status             MonitorStatus  @default(PENDING)
+  isPaused           Boolean        @default(false)
+  consecutiveFails   Int            @default(0)
+  lastCheckedAt      DateTime?
+  lastStatusCode     Int?
+  lastResponseTimeMs Int?
+  uptimePercent      Float          @default(100)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checkResults       CheckResult[]
+  incidents          Incident[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([isPaused, intervalSec])
+  @@index([userId, createdAt])
+}
+
+model CheckResult {
+  id             String   @id @default(cuid())
+  monitorId      String
+  statusCode     Int?
+  responseTimeMs Int?
+  isUp           Boolean
+  errorMessage   String?
+  checkedAt      DateTime @default(now())
+  monitor        Monitor  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, checkedAt])
+  @@index([checkedAt])
+}
+
+model Incident {
+  id               String         @id @default(cuid())
+  monitorId        String
+  userId           String
+  status           IncidentStatus @default(OPEN)
+  startedAt        DateTime       @default(now())
+  resolvedAt       DateTime?
+  downtimeSeconds  Int?
+  failureCount     Int            @default(3)
+  rootCause        String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  monitor          Monitor        @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notifications    Notification[]
+
+  @@index([monitorId, status])
+  @@index([userId, startedAt])
+  @@index([status])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  incidentId String?
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  emailSent Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  incident  Incident?        @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, isRead])
+}
